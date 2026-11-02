@@ -1,0 +1,8 @@
+name: nightly-rados
+description: |
+  One rotating nightly slot: a piece of rados.
+  Run with '-p 101 --force-priority'. nightly-rados-debug is the same
+  with the debug flavor.
+runs:
+- suite: rados
+  subset: random/100000

@@ -1,0 +1,8 @@
+name: nightly-crimson-rados-debug
+description: |
+  One rotating nightly slot: crimson-rados, with the debug flavor.
+  Run with '-p 101 --force-priority'. Same runs as nightly-crimson-rados.
+defaults:
+  flavor: debug
+runs:
+- suite: crimson-rados

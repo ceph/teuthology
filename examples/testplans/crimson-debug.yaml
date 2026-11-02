@@ -1,0 +1,10 @@
+name: crimson-debug
+description: |
+  Crimson development coverage, with the debug flavor.
+defaults:
+  flavor: debug
+runs:
+- suite: crimson-rados
+  filter: rados_api_tests
+- suite: crimson-rados:basic
+- suite: crimson-rados:thrash
