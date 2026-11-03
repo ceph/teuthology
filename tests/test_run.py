@@ -264,6 +264,52 @@ class TestRun(CliTest):
     @patch("teuthology.run.fetch_tasks_if_needed")
     @patch("teuthology.run.run_tasks")
     @patch("teuthology.run.report_outcome")
+    def test_main_package_source(
+        self,
+        m_report_outcome,
+        m_run_tasks,
+        m_fetch_tasks_if_needed,
+        m_get_initial_tasks,
+        m_validate_tasks,
+        m_safe_dump,
+        m_get_summary,
+        m_get_machine_type,
+        m_try_push_job_info,
+        m_write_initial_metadata,
+        m_get_user,
+        m_setup_config,
+        m_set_up_logging,
+        parser,
+    ):
+        config = {"job_id": 1, "package_source": "pulp"}
+        m_setup_config.return_value = config
+        m_get_machine_type.return_value = "machine_type"
+        m_get_user.return_value = "the_owner"
+        m_get_summary.return_value = dict(success=True, owner="the_owner")
+        m_validate_tasks.return_value = []
+        m_get_initial_tasks.return_value = []
+        m_fetch_tasks_if_needed.return_value = None
+        args = parser.parse_args([
+            "path/to/config.yml",
+        ]).__dict__
+        run.main(args)
+        args, kwargs = m_run_tasks.call_args
+        fake_ctx = kwargs["ctx"]._conf
+        assert fake_ctx["config"]["package_source"] == "pulp"
+
+    @patch("teuthology.run.set_up_logging")
+    @patch("teuthology.run.setup_config")
+    @patch("teuthology.run.get_user")
+    @patch("teuthology.run.write_initial_metadata")
+    @patch("teuthology.report.try_push_job_info")
+    @patch("teuthology.run.get_machine_type")
+    @patch("teuthology.run.get_summary")
+    @patch("yaml.safe_dump")
+    @patch("teuthology.run.validate_tasks")
+    @patch("teuthology.run.get_initial_tasks")
+    @patch("teuthology.run.fetch_tasks_if_needed")
+    @patch("teuthology.run.run_tasks")
+    @patch("teuthology.run.report_outcome")
     def test_main_interactive(
         self,
         m_report_outcome,
