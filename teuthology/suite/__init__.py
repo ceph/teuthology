@@ -8,6 +8,8 @@ import random
 import sys
 import time
 
+from collections.abc import Iterable
+
 import teuthology
 from teuthology.config import config, YamlConfig
 from teuthology.report import ResultsReporter
@@ -18,6 +20,24 @@ from teuthology.suite.util import schedule_fail
 from teuthology.util.strtobool import strtobool
 
 log = logging.getLogger(__name__)
+
+
+def normalize_tags(value: str | Iterable[str] | None) -> list[str]:
+    """
+    Normalize --tag / config input to a list of tags.
+
+    Accepts a comma-separated string or an iterable of strings. Tag values are
+    lowercased to match teuthology-suite argument handling.
+    """
+    if not value:
+        return []
+    if isinstance(value, str):
+        parts = value.split(',')
+    else:
+        parts = []
+        for item in value:
+            parts.extend(str(item).split(','))
+    return [str(t).strip().lower() for t in parts if str(t).strip()]
 
 
 def override_arg_defaults(name, default, env=os.environ):
@@ -54,6 +74,15 @@ def process_args(args):
         key = rename_args.get(key) or key
         if key == 'suite_branch':
             value = value or override_arg_defaults('--suite-branch', None)
+        if key == 'tag':
+            tags = normalize_tags(value)
+            if value and not tags:
+                schedule_fail(
+                    "--tag was given but no valid tag values remain "
+                    "(use non-empty labels; comma-separated list)",
+                    dry_run=args.get('--dry-run', False),
+                )
+            value = tags
         if key == 'suite' and value is not None:
             value = normalize_suite_name(value)
         if key == 'suite_relpath' and value is None:
