@@ -619,3 +619,25 @@ class TestScheduleSuite(object):
             job_yaml = job['yaml']
             assert job_yaml.get('sha1') == working_sha1
             assert job_yaml.get('suite_sha1') == sha1_side_effect[1]
+
+
+class TestCheckNumJobs(object):
+    def make_run(self, **kwargs):
+        runobj = run.Run.__new__(run.Run)
+        runobj.args = YamlConfig.from_dict(
+            dict(dict(job_threshold=5, dry_run=False), **kwargs))
+        return runobj
+
+    def test_over_threshold(self):
+        with pytest.raises(ScheduleFailError):
+            self.make_run().check_num_jobs(6)
+
+    def test_at_threshold(self):
+        self.make_run().check_num_jobs(5)
+
+    def test_no_threshold(self):
+        self.make_run(job_threshold=0).check_num_jobs(1000)
+
+    def test_over_threshold_dry_run(self, caplog):
+        self.make_run(dry_run=True).check_num_jobs(6)
+        assert 'Unable to schedule 6 jobs' in caplog.text
