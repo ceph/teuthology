@@ -50,7 +50,7 @@ Standard arguments:
                               [default: distro]
   -f <flavor>, --flavor <flavor>
                               The ceph packages shaman flavor to run with:
-                              ('default', 'crimson', 'notcmalloc', 'jaeger')
+                              ('default', 'debug')
                               [default: default]
   -t <branch>, --teuthology-branch <branch>
                               The teuthology branch to run against.
