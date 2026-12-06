@@ -598,7 +598,11 @@ Note: To force run, use --force-priority'''
 
 Note: If you still want to go ahead, use --job-threshold 0'''
         if threshold and jobs_to_schedule > threshold:
-            util.schedule_fail(msg, dry_run=self.args.dry_run)
+            if self.args.dry_run:
+                # Nothing will be scheduled, so just warn
+                log.warning(msg)
+                return
+            util.schedule_fail(msg)
 
     def schedule_suite(self):
         """
