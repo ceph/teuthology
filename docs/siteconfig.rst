@@ -155,6 +155,12 @@ Here is a sample configuration with many of the options set and documented::
     # packages are not built.
     suite_allow_missing_packages: False
 
+    # The repository that holds container images built for each ceph sha1.
+    # For jobs using the cephadm task, teuthology-suite checks that
+    # <container_image_repo>:<sha1> exists. Image references in job configs
+    # that omit the registry or organization are completed using this value.
+    container_image_repo: quay.ceph.io/ceph-ci/ceph
+
     # The rsync destination to upload the job results, when --upload is
     # is provided to teuthology-suite.
     #
