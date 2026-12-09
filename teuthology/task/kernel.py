@@ -837,7 +837,10 @@ def install_kernel(remote, role_config, path=None, version=None):
         return
 
     if package_type == 'deb':
-        newversion = get_latest_image_version_deb(remote, dist_release, role_config)
+        # need_to_install_distro() has just installed the newest kernel and
+        # recorded its version; installing again could pick a newer one.
+        newversion = get_latest_image_version_deb(remote, dist_release,
+                                                  role_config, refresh=False)
         if 'ubuntu' in dist_release:
             grub2conf = teuthology.get_file(remote,
                 '/boot/grub/grub.cfg', sudo=True).decode()
@@ -1212,24 +1215,31 @@ def get_latest_image_version_rpm(remote):
     return version
 
 
-def get_latest_image_version_deb(remote, ostype, role_config):
+def get_latest_image_version_deb(remote, ostype, role_config, refresh=True):
     """
     Get kernel image version of the newest kernel deb package.
     Used for distro case.
 
     Round-about way to get the newest kernel uname -r compliant version string
     from the virtual package which is the newest kenel for debian/ubuntu.
+
+    :param refresh: update the package lists and install the newest kernel
+                    first. False reads the version that is installed, so that
+                    it matches what need_to_install_distro() reported even if
+                    the mirror has moved on since.
     """
-    remote.run(args=['sudo', 'apt-get', 'clean'])
-    remote.run(args=['sudo', 'apt-get', 'update'])
+    if refresh:
+        remote.run(args=['sudo', 'apt-get', 'clean'])
+        remote.run(args=['sudo', 'apt-get', 'update'])
     output = StringIO()
     newest = ''
     # Depend of virtual package has uname -r output in package name. Grab that.
     # Note that a dependency list may have multiple comma-separated entries,
     # but also each entry may be an alternative (pkg1 | pkg2)
     if 'debian' in ostype:
-        args=['sudo', 'apt-get', '-y', 'install', 'linux-image-amd64']
-        install_dep_packages(remote, args)
+        if refresh:
+            args=['sudo', 'apt-get', '-y', 'install', 'linux-image-amd64']
+            install_dep_packages(remote, args)
         remote.run(args=['dpkg', '-s', 'linux-image-amd64'], stdout=output)
         for line in output.getvalue().split('\n'):
             if 'Depends:' in line:
@@ -1242,9 +1252,10 @@ def get_latest_image_version_deb(remote, ostype, role_config):
         if role_config.get('hwe'):
             name = f'linux-image-generic-hwe-{remote.os.version}'
 
-        args=['sudo', 'DEBIAN_FRONTEND=noninteractive',
-              'apt-get', '-y', 'install', name]
-        install_dep_packages(remote, args)
+        if refresh:
+            args=['sudo', 'DEBIAN_FRONTEND=noninteractive',
+                  'apt-get', '-y', 'install', name]
+            install_dep_packages(remote, args)
         remote.run(args=['dpkg', '-s', name],
                    stdout=output)
 
