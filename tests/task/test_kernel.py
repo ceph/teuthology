@@ -291,3 +291,31 @@ def test_install_kernel_boots_the_version_need_to_install_distro_found():
         kernel.install_kernel(remote, {}, version='distro')
     assert expected == '7.0.0-44-generic'
     assert '7.0.0-44-generic' in written[0]
+
+
+class UnreachableRemote(object):
+    """
+    A remote that is unreachable after the reboot until it is power cycled.
+    """
+
+    def __init__(self):
+        self.shortname = 'node1'
+        self.console = SimpleNamespace(power_cycle=self.power_cycle)
+        self.power_cycles = 0
+
+    def power_cycle(self):
+        self.power_cycles += 1
+
+    def reconnect(self, timeout=None):
+        return self.power_cycles > 0
+
+
+def test_wait_for_reboot_power_cycles_an_unreachable_node():
+    remote = UnreachableRemote()
+    cluster = SimpleNamespace(
+        only=lambda role: SimpleNamespace(remotes={remote: ['mon.a']}))
+    ctx = SimpleNamespace(cluster=cluster)
+    with patch('time.sleep'), \
+            patch.object(kernel, 'need_to_install', return_value=False):
+        kernel.wait_for_reboot(ctx, {'mon.a': '7.0.0-44-generic'}, 300, {})
+    assert remote.power_cycles == 1

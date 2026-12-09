@@ -672,6 +672,7 @@ def wait_for_reboot(ctx, need_install, timeout, config, distro=False):
     # see https://tracker.ceph.com/issues/44187
     time.sleep(30)
     starttime = time.time()
+    power_cycled = set()
     while need_install:
         for client in list(need_install.keys()):
             if 'distro' in str(need_install[client]):
@@ -679,7 +680,21 @@ def wait_for_reboot(ctx, need_install, timeout, config, distro=False):
             log.info('Checking client {client} for new kernel version...'.format(client=client))
             try:
                 (remote,) = ctx.cluster.only(client).remotes.keys()
-                remote.reconnect(timeout=timeout)
+                if not remote.reconnect(timeout=timeout) and \
+                        client not in power_cycled:
+                    # Nodes have come back from the SysRq reset without
+                    # their network (uplink NIC failed to initialise); try
+                    # one cold boot before giving up.
+                    power_cycled.add(client)
+                    log.warning('%s is not reachable after the reboot; '
+                                'power cycling it', remote.shortname)
+                    try:
+                        remote.console.power_cycle()
+                    except Exception:
+                        log.exception('power cycle of %s failed',
+                                      remote.shortname)
+                    starttime = time.time()
+                    continue
                 if distro:
                     assert not need_to_install_distro(remote, config[client]), \
                             'failed to install new distro kernel version within timeout'
