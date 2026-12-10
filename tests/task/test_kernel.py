@@ -1,6 +1,10 @@
+from types import SimpleNamespace
+from unittest.mock import patch
+
 from teuthology.config import FakeNamespace
 from teuthology.orchestra.cluster import Cluster
 from teuthology.orchestra.remote import Remote
+from teuthology.task import kernel
 from teuthology.task.kernel import (
     normalize_and_apply_overrides,
     CONFIG_DEFAULT,
@@ -241,3 +245,49 @@ class TestKernelNormalizeAndApplyOverrides(object):
             'client.1': {'koji': 1234, 'kdb': True},
         }
         assert t == TIMEOUT_DEFAULT
+
+class MirrorRemote(object):
+    """
+    An Ubuntu remote whose mirror publishes a newer kernel between the first
+    and the second "apt-get install linux-image-generic".
+    """
+
+    def __init__(self, versions):
+        self.versions = list(versions)
+        self.installed = None
+        self.os = SimpleNamespace(name='ubuntu', package_type='deb')
+        self.shortname = 'node1'
+
+    def sh(self, cmd):
+        assert cmd == 'uname -r'
+        return '7.0.0-43-generic\n'
+
+    def run(self, args, stdout=None, **kwargs):
+        if args[-2:] == ['install', 'linux-image-generic']:
+            self.installed = self.versions.pop(0)
+        elif args == ['dpkg', '-s', 'linux-image-generic']:
+            stdout.write(f'Depends: linux-image-{self.installed}, '
+                         f'linux-modules-{self.installed}\n')
+
+
+def test_install_kernel_boots_the_version_need_to_install_distro_found():
+    remote = MirrorRemote(['7.0.0-44-generic', '7.0.0-48-generic'])
+    grub_cfg = (
+        "submenu 'Advanced options for Ubuntu' $menuentry_id_option 'x' {\n"
+        "\tmenuentry 'Ubuntu, with Linux 7.0.0-48-generic' --class ubuntu {\n"
+        "\tmenuentry 'Ubuntu, with Linux 7.0.0-44-generic' --class ubuntu {\n"
+    )
+    written = []
+    with patch.object(kernel, 'install_dep_packages',
+                      new=lambda remote, args: remote.run(args=args)), \
+            patch.object(kernel.teuthology, 'get_file',
+                         return_value=grub_cfg.encode()), \
+            patch.object(kernel.teuthology, 'delete_file'), \
+            patch.object(kernel.teuthology, 'sudo_write_file',
+                         new=lambda r, path, data, perms: written.append(
+                             data.getvalue())):
+        remote.safe_hard_reboot = lambda: None
+        expected = kernel.need_to_install_distro(remote, {})
+        kernel.install_kernel(remote, {}, version='distro')
+    assert expected == '7.0.0-44-generic'
+    assert '7.0.0-44-generic' in written[0]
