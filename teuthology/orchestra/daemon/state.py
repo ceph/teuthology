@@ -114,9 +114,12 @@ class DaemonState(object):
             try:
                 self.proc.stdin.write(struct.pack('!b', sig))
             except IOError as e:
-                log.exception('Failed to send signal %d: %s', sig, e.strerror)
-            if not silent:
-                self.log.info('Sent signal %d', sig)
+                # No traceback: callers may retry this in a loop, and the
+                # traceback is always the same
+                self.log.error('Failed to send signal %d: %r', sig, e)
+            else:
+                if not silent:
+                    self.log.info('Sent signal %d', sig)
         else:
             self.log.error('No such daemon running')
 
