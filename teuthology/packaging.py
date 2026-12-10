@@ -930,12 +930,25 @@ class ShamanProject(GitbuilderProject):
     def _search(self):
         uri = self._search_uri
         log.debug("Querying %s", uri)
-        resp = requests.get(
-            uri,
-            headers={'content-type': 'application/json'},
-        )
-        resp.raise_for_status()
-        return resp
+        # Retry connection failures and server errors, so that a short shaman
+        # outage does not fail every job that starts during it.
+        with safe_while(sleep=5, increment=5, tries=6,
+                        action=f'query {uri}') as proceed:
+            while proceed():
+                try:
+                    resp = requests.get(
+                        uri,
+                        headers={'content-type': 'application/json'},
+                        timeout=60,
+                    )
+                    resp.raise_for_status()
+                    return resp
+                except requests.HTTPError as e:
+                    if e.response is None or e.response.status_code < 500:
+                        raise
+                    log.warning("Querying %s failed: %s", uri, e)
+                except (requests.ConnectionError, requests.Timeout) as e:
+                    log.warning("Querying %s failed: %s", uri, e)
 
     @property
     def _search_uri(self):

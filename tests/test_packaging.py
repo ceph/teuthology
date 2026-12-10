@@ -648,6 +648,30 @@ class TestShamanProject(TestBuilderProject):
         super(TestShamanProject, self)\
             .test_get_package_sha1_fetched_found()
 
+    @patch('teuthology.contextutil.time.sleep')
+    def test_search_retries_connection_error(self, m_sleep):
+        resp = Mock()
+        self.m_get.side_effect = [
+            packaging.requests.ConnectionError('Connection refused'),
+            resp,
+        ]
+        obj = self.klass("ceph", {}, ctx=dict(foo="bar"),
+                         remote=self._get_remote())
+        assert obj._search() is resp
+        assert self.m_get.call_count == 2
+
+    @patch('teuthology.contextutil.time.sleep')
+    def test_search_does_not_retry_client_error(self, m_sleep):
+        resp = Mock()
+        resp.raise_for_status.side_effect = packaging.requests.HTTPError(
+            response=Mock(status_code=404))
+        self.m_get.return_value = resp
+        obj = self.klass("ceph", {}, ctx=dict(foo="bar"),
+                         remote=self._get_remote())
+        with pytest.raises(packaging.requests.HTTPError):
+            obj._search()
+        assert self.m_get.call_count == 1
+
     def test_get_package_sha1_fetched_not_found(self):
         resp = Mock()
         resp.json.return_value = []
