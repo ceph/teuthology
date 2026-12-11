@@ -89,6 +89,9 @@ Standard arguments:
                               purposes, but it will still be used for test
                               running. The <suite_dir> must have `qa/suite`
                               sub-directory.
+  --tag <tag>...              Optional label(s) for this run on the results
+                              server (e.g. tracker id). Use a comma-separated
+                              list for multiple labels; values are lowercased.
   --validate-sha1 <bool>
                               Validate that git SHA1s passed to -S exist.
                               [default: true]
