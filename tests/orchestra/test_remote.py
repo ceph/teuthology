@@ -291,3 +291,38 @@ class TestRemote(object):
 
         remote.Remote.write_file(rem, file, contents, sync=True)
         m_run.assert_called_with(args=f"set -ex\ndd of={file} conv=sync", stdin=contents, quiet=True)
+
+    def test_os_posix(self):
+        rem = remote.Remote(name='jdoe@xyzzy.example.com', ssh=self.m_ssh)
+        os_release = 'ID=ubuntu\nVERSION_ID="22.04"\n'
+        with patch.object(
+            rem, 'sh', side_effect=['Linux\n', os_release],
+        ) as m_sh:
+            assert rem.os == opsys.OS(name='ubuntu', version='22.04')
+        # a POSIX host never sees the PowerShell probe
+        assert [c[0][0] for c in m_sh.call_args_list] == \
+            ['uname', 'cat /etc/os-release']
+
+    def test_os_windows(self):
+        rem = remote.Remote(name='jdoe@xyzzy.example.com', ssh=self.m_ssh)
+        with patch.object(
+            rem, 'sh',
+            side_effect=[
+                CommandFailedError('uname', 1, 'xyzzy'),
+                'Windows Server 2025 Standard Evaluation\n',
+            ],
+        ) as m_sh:
+            assert rem.os == opsys.OS(name='windows', version='2025')
+        m_sh.assert_called_with(opsys.WINDOWS_PRODUCT_NAME_COMMAND)
+
+    def test_os_undetermined(self):
+        rem = remote.Remote(name='jdoe@xyzzy.example.com', ssh=self.m_ssh)
+        with patch.object(
+            rem, 'sh',
+            side_effect=[
+                CommandFailedError('uname', 1, 'xyzzy'),
+                CommandFailedError('probe', 1, 'xyzzy'),
+            ],
+        ):
+            with raises(RuntimeError):
+                rem.os

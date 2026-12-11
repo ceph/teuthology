@@ -48,7 +48,10 @@ def main(args):
     def reimage_node(ctx, machine_name, machine_type):
         ops.update_nodes([machine_name], True)
         reimage(ctx, machine_name, machine_type)
-        ops.update_nodes([machine_name])
+        ops.update_nodes([machine_name], os_info=dict(
+            os_type=ctx.os_type,
+            os_version=ctx.os_version,
+        ))
         log.debug("Node '%s' reimaging is complete", machine_name)
 
     with parallel() as p:
