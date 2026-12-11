@@ -574,6 +574,10 @@ def try_mark_run_dead(run_name):
     Using the same error checking and retry mechanism as try_push_job_info(),
     mark any unfinished runs as dead.
 
+    If the run is no longer present in the results server (for example
+    because killing it also removed its queued jobs), there is nothing left
+    to mark as dead and this returns without raising.
+
     :param run_name:         The name of the run.
     """
     log = init_logging()
@@ -582,7 +586,15 @@ def try_mark_run_dead(run_name):
         return
 
     log.debug("Marking run as dead: {name}".format(name=run_name))
-    jobs = reporter.get_jobs(run_name, fields=['status'])
+    try:
+        jobs = reporter.get_jobs(run_name, fields=['status'])
+    except requests.exceptions.HTTPError as error:
+        if error.response is not None and error.response.status_code == 404:
+            log.info(
+                "Run {name} is no longer present in the results server; "
+                "nothing to mark as dead".format(name=run_name))
+            return
+        raise
     for job in jobs:
         if job['status'] not in ['pass', 'fail', 'dead']:
             job_id = job['job_id']
