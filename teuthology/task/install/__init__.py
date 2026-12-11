@@ -18,6 +18,12 @@ from teuthology.util.version import LooseVersion
 
 log = logging.getLogger(__name__)
 
+# Removing ceph-common used to wipe these too (ceph.spec.in %postun, see
+# https://tracker.ceph.com/issues/4415); it no longer does
+# (https://github.com/ceph/ceph/pull/62790), so we clean them up ourselves.
+CEPH_CONFIG_AND_LOG_PATHS = ['/etc/ceph', '/var/log/ceph']
+
+
 def get_upgrade_version(ctx, config, remote):
     builder = _get_builder_project(ctx, remote, config)
     version = builder.version
@@ -121,6 +127,35 @@ def remove_sources(ctx, config):
                 p.spawn(remove_fn, ctx, config, remote)
 
 
+def remove_config_and_logs(ctx, config):
+    """
+    Removes the ceph configuration and logs left behind by the removed
+    packages from each remote in ctx.
+
+    This only applies to the ceph project, and only if this task installed
+    its packages. Like remove_packages(), it skips remotes that will be
+    reimaged, unless the task is configured with cleanup.
+
+    :param ctx: the argparse.Namespace object
+    :param config: the config dict
+    """
+    project = config.get('project', 'ceph')
+    if project != 'ceph':
+        return
+    if not config.get('install_ceph_packages') or config.get('repos_only'):
+        return
+    cleanup = config.get('cleanup', False)
+    with parallel() as p:
+        for remote in ctx.cluster.remotes.keys():
+            if not remote.is_reimageable or cleanup:
+                log.info("Removing {paths} on {r}".format(
+                    paths=', '.join(CEPH_CONFIG_AND_LOG_PATHS), r=remote))
+                p.spawn(
+                    remote.run,
+                    args=['sudo', 'rm', '-rf', '--'] + CEPH_CONFIG_AND_LOG_PATHS,
+                )
+
+
 def get_package_list(ctx, config):
     debug = config.get('debuginfo', False)
     project = config.get('project', 'ceph')
@@ -200,6 +235,7 @@ def install(ctx, config):
         yield
     finally:
         remove_packages(ctx, config, package_list)
+        remove_config_and_logs(ctx, config)
         remove_sources(ctx, config)
 
 
