@@ -30,7 +30,7 @@ class RemoteProcess(object):
         '_stdin_buf', '_stdout_buf', '_stderr_buf',
         'returncode', 'exitstatus', 'timeout',
         'greenlets',
-        '_wait', 'logger',
+        '_wait', 'logger', 'quiet',
         # for orchestra.remote.Remote to place a backreference
         'remote',
         'label',
@@ -39,7 +39,8 @@ class RemoteProcess(object):
     deadlock_warning = "Using PIPE for %s without wait=False would deadlock"
 
     def __init__(self, client, args, check_status=True, hostname=None,
-                 label=None, timeout=None, wait=True, logger=None, cwd=None):
+                 label=None, timeout=None, wait=True, logger=None, cwd=None,
+                 quiet=False):
         """
         Create the object. Does not initiate command execution.
 
@@ -58,6 +59,8 @@ class RemoteProcess(object):
         :param logger:       Alternative logger to use (optional)
         :param cwd:          Directory in which the command will be executed
                              (optional)
+        :param quiet:        Do not log the command itself when it is
+                             executed (optional)
         """
         self.client = client
         self.args = args
@@ -84,13 +87,16 @@ class RemoteProcess(object):
         self.returncode = self.exitstatus = None
         self._wait = wait
         self.logger = logger or log
+        self.quiet = quiet
 
     def execute(self):
         """
         Execute remote command
         """
-        for line in self.command.split('\n'):
-            log.getChild(self.hostname).debug('%s> %s' % (self.label or '', line))
+        if not self.quiet:
+            for line in self.command.split('\n'):
+                log.getChild(self.hostname).debug(
+                    '%s> %s' % (self.label or '', line))
 
         if hasattr(self, 'timeout'):
             (self._stdin_buf, self._stdout_buf, self._stderr_buf) = \
@@ -431,7 +437,8 @@ def run(
     :param name: Human readable name (probably hostname) of the destination
                  host
     :param label: Can be used to label or describe what the command is doing.
-    :param quiet: Do not log command's stdout and stderr, defaults False.
+    :param quiet: Do not log the command, nor its stdout and stderr,
+                  defaults False.
     :param timeout: timeout value for args to complete on remote channel of
                     paramiko
     :param cwd: Directory in which the command should be executed.
@@ -452,7 +459,7 @@ def run(
         log.info("Running command with timeout %d", timeout)
     r = RemoteProcess(client, args, check_status=check_status, hostname=name,
                       label=label, timeout=timeout, wait=wait, logger=logger,
-                      cwd=cwd)
+                      cwd=cwd, quiet=quiet)
     r.execute()
     r.setup_stdin(stdin)
     r.setup_output_stream(stderr, 'stderr', quiet)

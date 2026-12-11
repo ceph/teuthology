@@ -1,3 +1,4 @@
+import logging
 from io import BytesIO
 
 import paramiko
@@ -95,6 +96,21 @@ class TestRun(object):
             cwd='/cwd/test',
         )
         self.m_ssh.exec_command.assert_called_with('(cd /cwd/test && exec foo_bar_baz)')
+
+    def test_command_logged_by_default(self, caplog):
+        self.m_stdout_buf.channel.recv_exit_status.return_value = 0
+        with caplog.at_level(logging.DEBUG, logger='teuthology.orchestra.run'):
+            run.run(client=self.m_ssh, args=['echo', 'visible-marker'])
+        assert 'visible-marker' in caplog.text
+
+    def test_quiet_does_not_log_command(self, caplog):
+        self.m_stdout_buf.channel.recv_exit_status.return_value = 0
+        with caplog.at_level(logging.DEBUG, logger='teuthology.orchestra.run'):
+            run.run(client=self.m_ssh, args=['echo', 'secret-marker'],
+                    quiet=True)
+        assert 'secret-marker' not in caplog.text
+        # the command is still executed
+        self.m_ssh.exec_command.assert_called_with("echo secret-marker")
 
     def test_capture_stdout(self):
         output = 'foo\nbar'
