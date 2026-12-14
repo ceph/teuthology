@@ -1,3 +1,4 @@
+import collections
 import copy
 import logging
 import lupa.lua54 as lupa
@@ -17,15 +18,63 @@ TEUTHOLOGY_TEMPLATE = MappingProxyType({
     "fragments_dropped": [],
     "meta": {},
     "postmerge": [],
+    "requires": [],
+    "unsupported": [],
+    "unsupported_yet": [],
   }
 })
+
+# the keys of the "teuthology" section that hold lists of feature names
+FEATURE_KEYS = ("requires", "unsupported", "unsupported_yet")
 
 L = lupa.LuaRuntime()
 FRAGMENT_MERGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fragment-merge.lua")
 with open(FRAGMENT_MERGE) as f:
     L.execute(f.read())
 
-def config_merge(configs, suite_name=None, **kwargs):
+def check_feature_lists(path, yaml_fragment_obj):
+    """
+    Verify that the feature lists of a fragment (see FEATURE_KEYS) are lists
+    of strings.
+
+    :raises ValueError: naming the fragment and the offending key
+    """
+    section = yaml_fragment_obj.get('teuthology')
+    if not isinstance(section, dict):
+        return
+    for key in FEATURE_KEYS:
+        if key not in section:
+            continue
+        value = section[key]
+        if not isinstance(value, list) or \
+           not all(isinstance(x, str) for x in value):
+            raise ValueError(
+                f"{path}: teuthology.{key} must be a list of strings, "
+                f"got: {value!r}")
+
+
+def unsupported_features(yaml_complete_obj, include_unsupported_yet=False):
+    """
+    Find the features a job requires that its environment does not support.
+
+    :returns: a (level, features) tuple. level is "unsupported",
+              "unsupported_yet", or None if the job is to be kept. features
+              is the sorted list of the features that caused the drop.
+    """
+    section = yaml_complete_obj.get('teuthology', {})
+    requires = set(section.get('requires', []))
+    missing = requires & set(section.get('unsupported', []))
+    if missing:
+        return "unsupported", sorted(missing)
+    if not include_unsupported_yet:
+        missing = requires & set(section.get('unsupported_yet', []))
+        if missing:
+            return "unsupported_yet", sorted(missing)
+    return None, []
+
+
+def config_merge(configs, suite_name=None, include_unsupported_yet=False,
+                 **kwargs):
     """
     This procedure selects and merges YAML fragments for each job in the
     configs array generated for the matrix of jobs.
@@ -114,6 +163,24 @@ def config_merge(configs, suite_name=None, **kwargs):
     The teuthology-suite filtering options are now implemented via builtin
     postmerge scripts. Logically, if a filter matches then reject will drop
     the entire job (config) from the list.
+
+    Jobs may also be dropped with no script, by naming features:
+
+    <test.yaml>
+    teuthology:
+      requires: [msgr-v1]
+    </test.yaml>
+
+    <environment.yaml>
+    teuthology:
+      unsupported: [msgr-v1]
+      unsupported_yet: [injectfull]
+    </environment.yaml>
+
+    The three lists accumulate over the fragments of a job. A job that passed
+    its postmerge script is dropped if it requires a feature that is listed
+    as unsupported. It is also dropped if it requires a feature listed as
+    unsupported_yet, unless include_unsupported_yet is set.
     """
     seed = kwargs.setdefault('seed', 1)
     base_config = kwargs.setdefault('base_config', JobConfig())
@@ -124,6 +191,12 @@ def config_merge(configs, suite_name=None, **kwargs):
     L.execute(f'local math = require"math"; math.randomseed({seed});')
     new_script = L.eval('new_script')
     yaml_cache = {}
+    # level -> feature -> number of jobs dropped
+    dropped = {
+        "unsupported": collections.Counter(),
+        "unsupported_yet": collections.Counter(),
+    }
+    dropped_jobs = collections.Counter()
     for desc, paths in configs:
         log.debug("merging config %s", desc)
 
@@ -136,7 +209,10 @@ def config_merge(configs, suite_name=None, **kwargs):
             if path not in yaml_cache:
                 with open(path) as f:
                     txt = f.read()
-                    yaml_cache[path] = (txt, yaml.safe_load(txt))
+                    obj = yaml.safe_load(txt)
+                    if isinstance(obj, dict):
+                        check_feature_lists(path, obj)
+                    yaml_cache[path] = (txt, obj)
 
             yaml_fragment_txt, yaml_fragment_obj = yaml_cache[path]
             if yaml_fragment_obj is None:
@@ -178,4 +254,18 @@ def config_merge(configs, suite_name=None, **kwargs):
         if not script():
             log.debug("skipping config %s due to postmerge filter", desc)
             continue
+        level, features = unsupported_features(
+            yaml_complete_obj, include_unsupported_yet)
+        if level:
+            log.debug("skipping config %s: it requires %s, listed as %s",
+                      desc, features, level)
+            dropped[level].update(features)
+            dropped_jobs[level] += 1
+            continue
         yield desc, paths, yaml_complete_obj
+    for level, counter in dropped.items():
+        if counter:
+            per_feature = ", ".join(
+                f"{feature} ({n})" for feature, n in sorted(counter.items()))
+            log.info("dropped %d jobs that require features listed as %s: %s",
+                     dropped_jobs[level], level, per_feature)

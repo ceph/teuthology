@@ -637,6 +637,7 @@ Note: If you still want to go ahead, use --job-threshold 0'''
             filter_out=self.args.filter_out,
             filter_all=self.args.filter_all,
             filter_fragments=self.args.filter_fragments,
+            include_unsupported_yet=self.args.include_unsupported_yet,
             seed=self.args.seed,
             suite_name=suite_name,
         )
