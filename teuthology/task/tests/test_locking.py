@@ -1,6 +1,17 @@
 import pytest
 
 
+def os_version_matches(expected, actual):
+    """
+    A version without a "." (e.g. "10") is a major-version alias and matches
+    any version with that major (e.g. "10.3"). Anything else must match exactly.
+    """
+    expected, actual = str(expected), str(actual)
+    if "." not in expected:
+        return actual.split(".")[0] == expected
+    return actual == expected
+
+
 class TestLocking(object):
 
     def test_correct_os_type(self, ctx, config):
@@ -17,7 +28,8 @@ class TestLocking(object):
         if ctx.config.get("os_type") == "debian":
             pytest.skip('known issue with debian versions; see: issue #10878')
         for remote in ctx.cluster.remotes.keys():
-            assert remote.inventory_info['os_version'] == os_version
+            assert os_version_matches(
+                os_version, remote.inventory_info['os_version'])
 
     def test_correct_machine_type(self, ctx, config):
         machine_type = ctx.machine_type

@@ -5,6 +5,13 @@ on:
 jobs:
   test:
     runs-on: ubuntu-26.04
+    env:
+      # ceph main is no longer built for CentOS 9
+      # (https://github.com/ceph/ceph-build/pull/2762). teuthology uses the
+      # job's distro both to look up builds and to lock nodes, and the
+      # testnode image registers as rocky/10
+      # (https://github.com/ceph/teuthology-testnode).
+      TEUTHOLOGY_SUITE_EXTRA_ARGS: "--distro rocky --distro-version 10"
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
