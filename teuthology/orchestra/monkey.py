@@ -5,7 +5,7 @@ import logging
 
 log = logging.getLogger(__name__)
 
-def patch_100_paramiko_log():
+def patch_100_paramiko_log() -> None:
     """
     Silence some noise paramiko likes to log.
 
