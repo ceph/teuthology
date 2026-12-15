@@ -165,6 +165,62 @@ This function loads the YAML string and returns it as a Python structure (of
 dicts, lists, etc.).
 
 
+Feature Requirements
+====================
+
+Some jobs cannot pass in some environments. For example, a test of the v1
+messenger protocol cannot pass on an OSD that implements only v2. Such jobs
+can be dropped with no script, by naming *features*. The fragment that holds
+the test names what it needs::
+
+    # msgr/async-v1only.yaml
+    teuthology:
+      requires: [msgr-v1]
+
+The fragment that selects the environment names what that environment lacks::
+
+    # osd_type/crimson.yaml
+    teuthology:
+      unsupported: [msgr-v1, osd-valgrind]
+      unsupported_yet: [injectfull]
+
+A feature is a free-form string. It has a meaning only in the suite that uses
+it: teuthology compares the names and nothing more. Note that a misspelled
+name matches nothing, so the job is kept.
+
+All three keys are lists of strings. Each accumulates over the fragments of a
+job, in the same way as ``teuthology.postmerge``. The check runs after the
+postmerge script has accepted the job, so it sees the lists as the script left
+them. The order of the fragments does not matter. A fragment dropped by its
+premerge script adds nothing to the lists.
+
+The two levels differ in intent and in how they can be overridden:
+
+``unsupported``
+    The environment lacks the feature by design. A job that requires it is
+    always dropped.
+
+``unsupported_yet``
+    The environment lacks the feature for now. A job that requires it is
+    dropped, unless ``teuthology-suite`` is run with
+    ``--include-unsupported-yet``. Use that option to find out which of the
+    features have since become available.
+
+A job that requires a feature listed at both levels is always dropped.
+
+``teuthology-suite`` logs the number of jobs dropped at each level, with the
+count for each feature::
+
+    dropped 12 jobs that require features listed as unsupported: msgr-v1 (4), osd-valgrind (8)
+
+A feature list that is not a list of strings (for example ``requires:
+msgr-v1``) is an error, and nothing is scheduled.
+
+This mechanism only drops whole jobs. To keep the job and change it, use
+``overrides`` in the environment's fragment, or a premerge or postmerge
+script.
+
+
 Concrete Example
 ================
 

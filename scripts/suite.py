@@ -156,6 +156,10 @@ Scheduler arguments:
                               does not match the filters provided with
                               options --filter, --filter-out, and --filter-all.
                               [default: false]
+  --include-unsupported-yet   Also schedule the jobs that require a feature
+                              which a yaml fragment of the job lists under
+                              teuthology.unsupported_yet. Such jobs are
+                              dropped by default.
   --archive-upload RSYNC_DEST Rsync destination to upload archives.
   --archive-upload-url URL    Public facing URL where archives are uploaded.
   --throttle SLEEP            When scheduling, wait SLEEP seconds between jobs.
