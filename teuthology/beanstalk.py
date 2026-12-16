@@ -11,6 +11,11 @@ from teuthology.config import config
 
 log = logging.getLogger(__name__)
 
+# Tube used by newest_job_id()
+PROBE_TUBE = 'teuthology-probe'
+# Number of job ids to look up per round trip
+SCAN_BATCH_SIZE = 500
+
 
 def connect():
     host = config.queue_host
@@ -35,6 +40,100 @@ def watch_tube(connection, tube_name):
     return tube_name
 
 
+def newest_job_id(connection):
+    """
+    Return an id at least as high as that of any existing job.
+
+    beanstalkd does not report this, so put a job in a tube nobody watches,
+    note its id, and delete it.
+    """
+    connection.use(PROBE_TUBE)
+    job_id = connection.put('')
+    connection.delete(job_id)
+    return job_id
+
+
+def stats_jobs(connection, job_ids):
+    """
+    Return a list of the stats of those jobs in job_ids which exist.
+
+    beanstalkc only sends one command per round trip, which is too slow for
+    scanning ids, so send all the commands at once and then read the replies.
+    """
+    connection._socket.sendall(
+        b''.join(b'stats-job %d\r\n' % job_id for job_id in job_ids))
+    result = []
+    for _ in job_ids:
+        status, args = connection._read_response()
+        if status == 'OK':
+            result.append(yaml.safe_load(connection._read_body(int(args[0]))))
+        elif status != 'NOT_FOUND':
+            raise beanstalkc.UnexpectedResponse('stats-job', status, args)
+    return result
+
+
+def ready_job_ids(connection, tube_name):
+    """
+    Return the ids of all ready jobs in a tube, in the order in which they
+    would be reserved.
+
+    Jobs are found by scanning ids from newest to oldest. They are not
+    reserved, since that would hide them from the dispatcher.
+    """
+    newest = newest_job_id(connection)
+
+    def count_ready():
+        return connection.stats_tube(tube_name)['current-jobs-ready']
+
+    ready_count = count_ready()
+    ready = []
+    for last in range(newest, 0, -SCAN_BATCH_SIZE):
+        if len(ready) >= ready_count:
+            # Jobs may have become ready since we last counted
+            ready_count = count_ready()
+            if len(ready) >= ready_count:
+                break
+        print_progress(newest - last, newest, "Scanning")
+        first = max(last - SCAN_BATCH_SIZE + 1, 1)
+        for stats in stats_jobs(connection, range(first, last + 1)):
+            if stats['tube'] == tube_name and stats['state'] == 'ready':
+                ready.append((stats['pri'], stats['id']))
+    end_progress()
+    return [job_id for _, job_id in sorted(ready)]
+
+
+def ready_jobs(connection, tube_name):
+    """
+    Iterate over the ready jobs in a tube, in priority order, without
+    reserving them. Use delete_ready_job() to delete one.
+    """
+    job_ids = ready_job_ids(connection, tube_name)
+    for i, job_id in enumerate(job_ids, 1):
+        print_progress(i, len(job_ids), "Loading")
+        job = connection.peek(job_id)
+        if job is not None and job.body:
+            yield job
+    if job_ids:
+        end_progress()
+
+
+def delete_ready_job(job):
+    """
+    Delete a job unless it has left the ready queue. Returns whether the job
+    was deleted.
+
+    The dispatcher buries the jobs it is starting, and beanstalkd lets any
+    client delete a buried job, so the state must be checked first.
+    """
+    try:
+        if job.stats()['state'] != 'ready':
+            return False
+        job.delete()
+    except beanstalkc.CommandFailed:
+        return False
+    return True
+
+
 def walk_jobs(connection, tube_name, processor, pattern=None):
     """
     def callback(jobs_dict)
@@ -45,20 +144,11 @@ def walk_jobs(connection, tube_name, processor, pattern=None):
         log.info('No jobs in Beanstalk Queue')
         return
 
-    # Try to figure out a sane timeout based on how many jobs are in the queue
-    timeout = job_count / 2000.0 * 60
-    for i in range(1, job_count + 1):
-        print_progress(i, job_count, "Loading")
-        job = connection.reserve(timeout=timeout)
-        if job is None or job.body is None:
-            continue
+    for job in ready_jobs(connection, tube_name):
         job_config = yaml.safe_load(job.body)
-        job_name = job_config['name']
-        job_id = job.stats()['id']
-        if pattern is not None and pattern not in job_name:
+        if pattern is not None and pattern not in job_config['name']:
             continue
-        processor.add_job(job_id, job_config, job)
-    end_progress()
+        processor.add_job(job.jid, job_config, job)
     processor.complete()
 
 
@@ -148,13 +238,17 @@ class JobDeleter(JobProcessor):
     def process_job(self, job_id):
         job_config = self.jobs[job_id]['job_config']
         job_name = job_config['name']
+        job_obj = self.jobs[job_id].get('job_obj')
+        if job_obj and not delete_ready_job(job_obj):
+            print('Not deleting {job_name}/{job_id}: no longer queued'.format(
+                job_id=job_id,
+                job_name=job_name,
+                ))
+            return
         print('Deleting {job_name}/{job_id}'.format(
             job_id=job_id,
             job_name=job_name,
             ))
-        job_obj = self.jobs[job_id].get('job_obj')
-        if job_obj:
-            job_obj.delete()
         report.try_delete_jobs(job_name, job_id)
 
 

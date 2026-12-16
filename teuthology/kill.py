@@ -123,27 +123,21 @@ def remove_beanstalk_jobs(run_name, tube_name):
     beanstalk_conn = beanstalk.connect()
     real_tube_name = beanstalk.watch_tube(beanstalk_conn, tube_name)
 
-    curjobs = beanstalk_conn.stats_tube(real_tube_name)['current-jobs-ready']
-    if curjobs != 0:
-        x = 1
-        while x != curjobs:
-            x += 1
-            job = beanstalk_conn.reserve(timeout=20)
-            if job is None:
-                continue
+    if beanstalk_conn.stats_tube(real_tube_name)['current-jobs-ready'] == 0:
+        print("No jobs in Beanstalk Queue")
+    else:
+        for job in beanstalk.ready_jobs(beanstalk_conn, real_tube_name):
             job_config = yaml.safe_load(job.body)
-            if run_name == job_config['name']:
-                job_id = job.stats()['id']
-                msg = "Deleting job from queue. ID: " + \
+            if run_name != job_config['name']:
+                continue
+            if beanstalk.delete_ready_job(job):
+                msg = "Deleted job from queue. ID: " + \
                     "{id} Name: {name} Desc: {desc}".format(
-                        id=str(job_id),
+                        id=str(job.jid),
                         name=job_config['name'],
                         desc=job_config['description'],
                     )
                 log.info(msg)
-                job.delete()
-    else:
-        print("No jobs in Beanstalk Queue")
     beanstalk_conn.close()
 
 
