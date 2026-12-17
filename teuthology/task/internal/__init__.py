@@ -30,6 +30,10 @@ from teuthology.task.internal.redhat import (setup_cdn_repo, setup_base_repo,   
 
 log = logging.getLogger(__name__)
 
+# How much of a compressed core to unpack for file(1) to identify its program.
+# Cores can be 1000x larger uncompressed, so never unpack them in full.
+CORE_HEADER_SIZE = 16 * 1024 * 1024
+
 
 @contextlib.contextmanager
 def base(ctx, config):
@@ -324,7 +328,8 @@ def fetch_binaries_for_coredumps(path, remote):
                     log.info("core is compressed, try accessing gzip file ...")
                     with gzip.open(dump_path, 'rb') as f_in, \
                          tempfile.NamedTemporaryFile(mode='w+b') as f_out:
-                         shutil.copyfileobj(f_in, f_out)
+                         f_out.write(f_in.read(CORE_HEADER_SIZE))
+                         f_out.flush()
                          dump_info = subprocess.Popen(['file', f_out.name],
                                                         stdout=subprocess.PIPE)
                          dump_out = dump_info.communicate()[0].decode()
