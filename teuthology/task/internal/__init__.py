@@ -281,6 +281,12 @@ def check_ceph_data(ctx, config):
 def check_conflict(ctx, config):
     """
     Note directory use conflicts and stale directories.
+
+    By default, a stale test directory fails the job. Nodes that are not
+    reimaged between jobs can keep one after a failed or killed job; set
+    ``clean_stale_testdir: true`` in the job config to remove it instead. That
+    is safe as long as nodes are only used while locked, since this job holds
+    the lock by now.
     """
     log.info('Checking for old test directory...')
     testdir = misc.get_testdir(ctx)
@@ -288,11 +294,20 @@ def check_conflict(ctx, config):
         args=['test', '!', '-e', testdir],
         wait=False,
     )
+    clean = ctx.config.get('clean_stale_testdir', False)
     failed = False
     for proc in processes:
         try:
             proc.wait()
         except run.CommandFailedError:
+            if clean:
+                log.warning('Host %s has stale test directory %s, removing it.', proc.remote.shortname, testdir)
+                # Don't descend into anything still mounted under testdir
+                # (e.g. a CephFS mount); fail instead.
+                proc.remote.run(
+                    args=['sudo', 'rm', '-rf', '--one-file-system', '--', testdir],
+                )
+                continue
             log.error('Host %s has stale test directory %s, check lock and cleanup.', proc.remote.shortname, testdir)
             failed = True
     if failed:

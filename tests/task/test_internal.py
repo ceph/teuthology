@@ -1,4 +1,9 @@
+from unittest.mock import Mock
+
+import pytest
+
 from teuthology.config import FakeNamespace
+from teuthology.exceptions import CommandFailedError
 from teuthology.task import internal
 
 
@@ -55,3 +60,34 @@ class TestInternal(object):
         assert internal.buildpackages_prep(self.ctx,
                                            self.ctx.config) == internal.BUILDPACKAGES_REMOVED
         assert self.ctx.config == {'tasks': []}
+
+    def _stale_and_clean_procs(self):
+        stale, clean = Mock(), Mock()
+        stale.wait.side_effect = CommandFailedError('test ! -e', 1)
+        self.ctx.cluster = Mock()
+        self.ctx.cluster.run.return_value = [stale, clean]
+        return stale, clean
+
+    def test_check_conflict_stale_fails_by_default(self):
+        stale, clean = self._stale_and_clean_procs()
+        with pytest.raises(RuntimeError):
+            internal.check_conflict(self.ctx, None)
+        stale.remote.run.assert_not_called()
+        clean.remote.run.assert_not_called()
+
+    def test_check_conflict_clean_stale_testdir(self):
+        self.ctx.config = {'clean_stale_testdir': True}
+        stale, clean = self._stale_and_clean_procs()
+        internal.check_conflict(self.ctx, None)
+        stale.remote.run.assert_called_once_with(
+            args=['sudo', 'rm', '-rf', '--one-file-system', '--',
+                  '/home/ubuntu/cephtest'],
+        )
+        clean.remote.run.assert_not_called()
+
+    def test_check_conflict_clean_failure_fails_job(self):
+        self.ctx.config = {'clean_stale_testdir': True}
+        stale, _ = self._stale_and_clean_procs()
+        stale.remote.run.side_effect = CommandFailedError('rm', 1)
+        with pytest.raises(CommandFailedError):
+            internal.check_conflict(self.ctx, None)
