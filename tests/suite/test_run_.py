@@ -1,7 +1,6 @@
 import logging
 import os
 import pytest
-import requests
 import contextlib
 
 from datetime import datetime, timedelta, timezone
@@ -10,7 +9,7 @@ from io import StringIO
 from io import BytesIO
 
 from teuthology.config import config, YamlConfig
-from teuthology.exceptions import ScheduleFailError
+from teuthology.exceptions import GitError, ScheduleFailError
 from teuthology.suite import run
 from teuthology.util.time import TIMESTAMP_FMT
 
@@ -144,7 +143,7 @@ class TestRun(object):
             assert obj.base_config['expire']
 
     @patch('teuthology.suite.run.util.fetch_repos')
-    @patch('requests.head')
+    @patch('teuthology.suite.run.util.git_validate_sha1')
     @patch('teuthology.suite.run.util.git_branch_exists')
     @patch('teuthology.suite.run.util.package_version_for_hash')
     @patch('teuthology.suite.run.util.git_ls_remote')
@@ -153,43 +152,32 @@ class TestRun(object):
         m_git_ls_remote,
         m_package_version_for_hash,
         m_git_branch_exists,
-        m_requests_head,
+        m_git_validate_sha1,
         m_fetch_repos,
     ):
         config.gitbuilder_host = 'example.com'
         m_package_version_for_hash.return_value = 'ceph_hash'
         m_git_branch_exists.return_value = True
-        resp = requests.Response()
-        resp.reason = 'OK'
-        resp.status_code = 200
-        m_requests_head.return_value = resp
+        m_git_validate_sha1.return_value = 'ceph_sha1'
         # only one call to git_ls_remote in this case
         m_git_ls_remote.return_value = "suite_branch"
+        self.args.validate_sha1 = True
+        self.args.ceph_repo = 'https://github.com/not_ceph/ceph.git'
         run = self.klass(self.args)
+        m_git_validate_sha1.assert_called_once_with(
+            'https://github.com/not_ceph/ceph.git', 'ceph_sha1')
         assert run.base_config.sha1 == 'ceph_sha1'
         assert run.base_config.branch == 'ceph_branch'
 
-    @patch('teuthology.suite.run.util.git_ls_remote')
-    @patch('requests.head')
-    @patch('teuthology.suite.util.git_branch_exists')
-    @patch('teuthology.suite.util.package_version_for_hash')
-    def test_sha1_nonexistent(
-        self,
-        m_git_ls_remote,
-        m_package_version_for_hash,
-        m_git_branch_exists,
-        m_requests_head,
-    ):
-        config.gitbuilder_host = 'example.com'
-        m_package_version_for_hash.return_value = 'ceph_hash'
-        m_git_branch_exists.return_value = True
-        resp = requests.Response()
-        resp.reason = 'Not Found'
-        resp.status_code = 404
-        m_requests_head.return_value = resp
+    @pytest.mark.parametrize('validate_result', [None, GitError('boom')])
+    @patch('teuthology.suite.run.util.git_validate_sha1')
+    def test_sha1_nonexistent(self, m_git_validate_sha1, validate_result):
+        m_git_validate_sha1.side_effect = [validate_result]
+        self.args.validate_sha1 = True
         self.args.ceph_sha1 = 'ceph_hash_dne'
         with pytest.raises(ScheduleFailError):
             self.klass(self.args)
+        m_git_validate_sha1.assert_called_once_with('ceph', 'ceph_hash_dne')
 
     @patch('teuthology.suite.util.smtplib.SMTP')
     @patch('teuthology.suite.util.git_ls_remote')
