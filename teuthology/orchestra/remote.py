@@ -776,7 +776,14 @@ class Remote(RemoteShell):
         node['user'] = self.user
         node['arch'] = self.arch
         node['os_type'] = self.os.name
-        node['os_version'] = '.'.join(self.os.version.split('.')[:2])
+        # Suites request Rocky by major version only (e.g. "10"), and lock_many
+        # matches os_version exactly, so a node reporting "10.3" would never be
+        # picked. Each Rocky minor release replaces the previous one, so the
+        # major version is all that's meaningful here.
+        if self.os.name == 'rocky':
+            node['os_version'] = self.os.version.split('.')[0]
+        else:
+            node['os_version'] = '.'.join(self.os.version.split('.')[:2])
         node['ssh_pub_key'] = self.host_key
         node['up'] = True
         return node
