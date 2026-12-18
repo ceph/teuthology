@@ -141,9 +141,34 @@ def container_image_exists(image: str) -> bool:
     return True
 
 
-def container_image_for_hash(hash: str, flavor='default', base_image='centos:9'):
+@functools.lru_cache()
+def shaman_container_images(branch: str, sha1: str, flavor: str = 'default'):
+    """
+    The container images that shaman's builds of a ceph sha1 and flavor say
+    they pushed: their container_image field (https://github.com/ceph/shaman/pull/161).
+    Empty if none says (an older shaman or pipeline, or no image pushed yet)
+    or shaman can't be asked.
+    """
+    endpoint = (config.shaman or {}).get('endpoint', 'https://shaman.ceph.com/api/')
+    url = f"{endpoint.rstrip('/')}/builds/ceph/{branch}/{sha1}/"
+    try:
+        resp = requests.get(url, timeout=REQUEST_TIMEOUT)
+        resp.raise_for_status()
+        builds = resp.json()
+    except (requests.RequestException, ValueError) as exc:
+        log.warning(f"Could not ask shaman which containers {sha1} has: {exc}")
+        return frozenset()
+    return frozenset(
+        b['container_image'] for b in builds
+        if b.get('flavor') == flavor and b.get('container_image')
+    )
+
+
+def container_image_for_hash(hash: str, flavor='default', base_image='centos:9',
+                             branch=None):
     """
     Given a sha1 and optionally a base image and flavor, attempt to return a container image locator.
+    Given the branch too, shaman is asked first, and the registry only if shaman doesn't list the image.
     """
     tag = hash
     if base_image != DEFAULT_CONTAINER_BASE:
@@ -151,6 +176,10 @@ def container_image_for_hash(hash: str, flavor='default', base_image='centos:9')
     if flavor != DEFAULT_CONTAINER_FLAVOR:
         tag = f"{tag}-{flavor}"
     image_spec = resolve_container_image(f":{tag}")
+    # shaman can only say an image is there: a build that names none may
+    # still have pushed it, so then the registry decides
+    if branch and image_spec in shaman_container_images(branch, hash, flavor):
+        return image_spec
     if container_image_exists(image_spec):
         return image_spec
     else:
