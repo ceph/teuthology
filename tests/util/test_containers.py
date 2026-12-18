@@ -9,8 +9,10 @@ from teuthology.util import containers
 @pytest.fixture(autouse=True)
 def clear_cache():
     containers.container_image_exists.cache_clear()
+    containers.shaman_container_images.cache_clear()
     yield
     containers.container_image_exists.cache_clear()
+    containers.shaman_container_images.cache_clear()
 
 
 @pytest.mark.parametrize(
@@ -156,3 +158,69 @@ def test_container_image_for_hash(hash, flavor, base_image, rci_input):
         with patch('teuthology.util.containers.container_image_exists'):
             containers.container_image_for_hash(hash, flavor, base_image)
             m_rci.assert_called_once_with(rci_input)
+
+
+IMAGE = 'quay.ceph.io/ceph-ci/ceph:hash'
+
+
+@pytest.mark.parametrize(
+    'builds, expected',
+    [
+        ([], frozenset()),
+        # builds from before shaman reported containers, or another flavor's
+        ([{'flavor': 'default', 'container_image': None}], frozenset()),
+        ([{'flavor': 'default'}], frozenset()),
+        ([{'flavor': 'debug', 'container_image': IMAGE}], frozenset()),
+        # reported, but none named yet
+        ([{'flavor': 'default', 'container_image': ''}], frozenset()),
+        ([{'flavor': 'default', 'container_image': ''},
+          {'flavor': 'default', 'container_image': IMAGE},
+          {'flavor': 'default', 'container_image': None}], frozenset([IMAGE])),
+    ]
+)
+def test_shaman_container_images(builds, expected):
+    with patch('teuthology.util.containers.requests.get') as m_get:
+        m_get.return_value = resp(200, json=builds)
+        assert containers.shaman_container_images('main', 'hash') == expected
+        assert m_get.call_args.args[0] == \
+            'https://shaman.ceph.com/api/builds/ceph/main/hash/'
+
+
+@pytest.mark.parametrize(
+    'side_effect',
+    [requests.ConnectionError('nope'), ValueError('not json')]
+)
+def test_shaman_container_images_unknown(side_effect):
+    with patch('teuthology.util.containers.requests.get') as m_get:
+        m_get.side_effect = side_effect
+        assert containers.shaman_container_images('main', 'hash') == frozenset()
+
+
+@pytest.mark.parametrize(
+    'pushed, exists, expected, asks_registry',
+    [
+        # shaman lists the image
+        (frozenset([IMAGE]), None, IMAGE, False),
+        # shaman lists none, or only other images: the registry decides
+        (frozenset(), True, IMAGE, True),
+        (frozenset(), False, None, True),
+        (frozenset([IMAGE + '-rockylinux-10']), False, None, True),
+    ]
+)
+def test_container_image_for_hash_asks_shaman_first(
+        pushed, exists, expected, asks_registry):
+    with patch('teuthology.util.containers.shaman_container_images',
+               return_value=pushed) as m_shaman, \
+            patch('teuthology.util.containers.container_image_exists',
+                  return_value=exists) as m_exists:
+        assert containers.container_image_for_hash('hash', branch='main') == expected
+        m_shaman.assert_called_once_with('main', 'hash', 'default')
+        assert m_exists.called is asks_registry
+
+
+def test_container_image_for_hash_without_branch():
+    with patch('teuthology.util.containers.shaman_container_images') as m_shaman, \
+            patch('teuthology.util.containers.container_image_exists',
+                  return_value=True):
+        assert containers.container_image_for_hash('hash') == IMAGE
+        m_shaman.assert_not_called()

@@ -529,7 +529,8 @@ class Run(object):
                     for key in task_dict.keys():
                         if 'cephadm' in key:
                             # Check for our default image
-                            if not container_image_for_hash(sha1):
+                            if not container_image_for_hash(
+                                    sha1, branch=self.base_config.branch):
                                 jobs_missing_packages.append(job)
                                 if newest:
                                     return jobs_missing_packages, []
