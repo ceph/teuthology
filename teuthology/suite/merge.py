@@ -29,7 +29,7 @@ FEATURE_KEYS = ("requires", "unsupported", "unsupported_yet")
 
 L = lupa.LuaRuntime()
 FRAGMENT_MERGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fragment-merge.lua")
-with open(FRAGMENT_MERGE) as f:
+with open(FRAGMENT_MERGE, encoding="utf-8") as f:
     L.execute(f.read())
 
 def check_feature_lists(path, yaml_fragment_obj):
@@ -207,7 +207,7 @@ def config_merge(configs, suite_name=None, include_unsupported_yet=False,
         deep_merge(yaml_complete_obj, dict(TEUTHOLOGY_TEMPLATE))
         for path in paths:
             if path not in yaml_cache:
-                with open(path) as f:
+                with open(path, encoding="utf-8") as f:
                     txt = f.read()
                     obj = yaml.safe_load(txt)
                     if isinstance(obj, dict):
