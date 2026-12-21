@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from packaging.version import parse
 
-from teuthology.exceptions import BranchNotFoundError, CommitNotFoundError
+from teuthology.exceptions import BranchNotFoundError, CommitNotFoundError, GitError
 from teuthology import repo_utils
 from teuthology import parallel
 repo_utils.log.setLevel(logging.WARNING)
@@ -254,6 +254,50 @@ class TestRepoUtils(object):
         finally:
             shutil.rmtree(bare_path, ignore_errors=True)
             shutil.rmtree(bare_path + '.lock', ignore_errors=True)
+
+    def _src_base(self):
+        # keep commit_exists() away from the real ~/src
+        return mock.patch.object(
+            repo_utils, 'config', mock.Mock(src_base_path=self.temp_path))
+
+    def test_commit_exists(self):
+        with self._src_base():
+            assert repo_utils.commit_exists(self.repo_url, self.commit) is True
+
+    def test_commit_exists_not_found(self):
+        with self._src_base():
+            assert repo_utils.commit_exists(
+                self.repo_url,
+                'c69e90807d222c1719c45c8c758bf6fac3d985f1') is False
+
+    def test_commit_exists_in_local_clone(self):
+        local_clone = os.path.join(
+            self.temp_path, repo_utils.url_to_dirname(self.repo_url))
+        subprocess.check_call(
+            ('git', 'clone', '-q', '--bare', self.repo_url, local_clone))
+        try:
+            # the remote must not be asked
+            with self._src_base(), mock.patch.object(
+                    repo_utils, 'run_subprocess', side_effect=AssertionError):
+                assert repo_utils.commit_exists(
+                    self.repo_url, self.commit) is True
+        finally:
+            shutil.rmtree(local_clone)
+
+    @mock.patch('teuthology.repo_utils.time.sleep')
+    def test_commit_exists_remote_error(self, m_sleep):
+        with self._src_base(), raises(GitError) as exc:
+            repo_utils.commit_exists(
+                'file://' + self.temp_path + '/no_such_repo', self.commit,
+                attempts=3)
+        assert 'could not check' in str(exc.value)
+        assert m_sleep.call_count == 2
+
+    def test_commit_exists_needs_full_sha1(self):
+        with self._src_base(), raises(GitError):
+            repo_utils.commit_exists(self.repo_url, self.commit[:12])
+        with self._src_base(), raises(GitError):
+            repo_utils.commit_exists(self.repo_url, 'main')
 
     def test_simultaneous_access(self):
         count = 5

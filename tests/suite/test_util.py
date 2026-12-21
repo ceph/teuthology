@@ -147,6 +147,19 @@ Branch 'no-branch' not found in repo: https://github.com/ceph/ceph-ci.git!"
         assert util.git_ls_remote('ceph', 'nobranch') is None
         assert util.git_ls_remote('ceph', 'main') is not None
 
+    @pytest.mark.parametrize('project_or_url,url', [
+        ('teuthology', 'https://github.com/ceph/teuthology'),
+        ('https://github.com/not_ceph/ceph.git',
+         'https://github.com/not_ceph/ceph.git'),
+    ])
+    @patch('teuthology.suite.util.repo_utils.commit_exists')
+    def test_git_validate_sha1(self, m_commit_exists, project_or_url, url):
+        m_commit_exists.return_value = True
+        assert util.git_validate_sha1(project_or_url, 'sha1') == 'sha1'
+        m_commit_exists.assert_called_with(url, 'sha1')
+        m_commit_exists.return_value = False
+        assert util.git_validate_sha1(project_or_url, 'sha1') is None
+
     @patch('teuthology.suite.util.requests.get')
     def test_find_git_parents(self, m_requests_get):
         history_resp = Mock(ok=True)

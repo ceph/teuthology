@@ -158,6 +158,12 @@ def get_distro_defaults(distro, machine_type):
     )
 
 
+def _git_url(project_or_url, project_owner='ceph'):
+    if '://' in project_or_url or project_or_url.startswith('git@'):
+        return project_or_url
+    return build_git_url(project_or_url, project_owner)
+
+
 def git_ls_remote(project_or_url, branch, project_owner='ceph'):
     """
     Find the latest sha1 for a given project's branch.
@@ -168,35 +174,23 @@ def git_ls_remote(project_or_url, branch, project_owner='ceph'):
                            name is passed; not when a URL is passed
     :returns: The sha1 if found; else None
     """
-    if '://' in project_or_url or project_or_url.startswith('git@'):
-        url = project_or_url
-    else:
-        url = build_git_url(project_or_url, project_owner)
+    url = _git_url(project_or_url, project_owner)
     return repo_utils.ls_remote(url, branch)
 
 
-def git_validate_sha1(project, sha1, project_owner='ceph'):
-    '''
-    Use http to validate that project contains sha1
-    I can't find a way to do this with git, period, so
-    we have specific urls to HEAD for github and git.ceph.com/gitweb
-    for now
-    '''
-    url = build_git_url(project, project_owner)
+def git_validate_sha1(project_or_url, sha1, project_owner='ceph'):
+    """
+    Use git to validate that a repo contains sha1.
 
-    if '/github.com/' in url:
-        url = '/'.join((url, 'commit', sha1))
-    elif '/git.ceph.com/' in url:
-        # kinda specific to knowing git.ceph.com is gitweb
-        url = ('http://git.ceph.com/?p=%s.git;a=blob_plain;f=.gitignore;hb=%s'
-               % (project, sha1))
-    else:
-        raise RuntimeError(
-            'git_validate_sha1: how do I check %s for a sha1?' % url
-        )
-
-    resp = requests.head(url)
-    if resp.ok:
+    :param project_or_url: Either a project name or a full URL
+    :param sha1:           The full sha1 to look for
+    :param project_owner:  The GitHub project owner. Only used when a project
+                           name is passed; not when a URL is passed
+    :returns: The sha1 if found; else None
+    :raises:  GitError if the repo could not be asked
+    """
+    url = _git_url(project_or_url, project_owner)
+    if repo_utils.commit_exists(url, sha1):
         return sha1
     return None
 

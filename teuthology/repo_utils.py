@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 
 from teuthology import misc
@@ -72,6 +73,60 @@ def ls_remote(url, ref):
         sha1 = result[0].decode()
     log.debug("{} -> {}".format(cmd, sha1))
     return sha1
+
+
+SHA1_RE = re.compile(r'[0-9a-f]{40}([0-9a-f]{24})?$')
+
+
+def commit_exists(url, commit, attempts=5, delay=2):
+    """
+    Use git to check whether a repository contains a commit. Looks in our
+    local clone of the repo first, then asks the remote.
+
+    :param url:    The full URL to the repo
+    :param commit: The full sha1 to look for
+    :returns:      True if found; False if the remote does not have it
+    :raises:       GitError if the remote could not be asked
+    """
+    commit = commit.lower()
+    if not SHA1_RE.match(commit):
+        raise GitError("'%s' is not a full sha1" % commit)
+
+    local_clone = os.path.join(config.src_base_path, url_to_dirname(url))
+    if os.path.isdir(local_clone):
+        res = subprocess.run(
+            ['git', '--git-dir', local_clone,
+             'cat-file', '-e', commit + '^{commit}'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if res.returncode == 0:
+            log.debug("%s found in %s", commit, local_clone)
+            return True
+
+    env = dict(os.environ, LC_ALL='C', GIT_TERMINAL_PROMPT='0')
+    with tempfile.TemporaryDirectory(prefix='teuth_commit_exists-') as tmp:
+        run_subprocess(['git', 'init', '-q', '--bare', tmp])
+        # tree:0 gets us the commit object alone, if the server supports it
+        args = ['git', 'fetch', '--depth', '1', '--filter=tree:0', url, commit]
+        for attempt in range(1, attempts + 1):
+            try:
+                res = subprocess.run(
+                    args, cwd=tmp, env=env, text=True, timeout=300,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            except subprocess.TimeoutExpired:
+                out = 'git fetch timed out'
+            else:
+                if res.returncode == 0:
+                    return True
+                out = res.stdout.strip()
+                if 'not our ref' in out:
+                    return False
+            log.warning("Could not ask %s for %s (attempt %d/%d): %s",
+                        url, commit, attempt, attempts, out)
+            if attempt < attempts:
+                time.sleep(delay)
+                delay *= 2
+    raise GitError(
+        "could not check %s for commit %s: %s" % (url, commit, out))
 
 
 def current_branch(path: str) -> str:
