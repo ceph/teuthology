@@ -108,7 +108,8 @@ def parse_args(argv):
     parser.add_argument(
         '--owner',
         default=None,
-        help='owner of the lock(s) (must match to unlock a machine)',
+        help='owner of the lock(s) (must match to unlock a machine or ' +
+        'update its description)',
     )
     parser.add_argument(
         '-f',

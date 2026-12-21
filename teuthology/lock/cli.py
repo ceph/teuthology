@@ -245,8 +245,20 @@ def main(ctx):
     elif ctx.update:
         assert ctx.desc is not None or ctx.status is not None, \
             'you must specify description or status to update'
-        assert ctx.owner is None, 'only description and status may be updated'
         machines_to_update = machines
+
+        if ctx.desc is not None:
+            owner = ctx.owner or misc.get_user()
+            others = [
+                s['name'] for s in query.get_statuses(machines_to_update)
+                if s['locked'] and s['locked_by'] != owner
+            ]
+            if others:
+                log.error(
+                    "Refusing to change the description of machines not "
+                    "locked by %s (pass --owner to match the lock): %s",
+                    owner, ' '.join(others))
+                return 1
 
         if ctx.desc is not None or ctx.status is not None:
             for machine in machines_to_update:
