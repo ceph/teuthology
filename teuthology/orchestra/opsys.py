@@ -114,6 +114,9 @@ WINDOWS_PRODUCT_NAME_COMMAND = (
     '\\CurrentVersion").ProductName'
 )
 
+# The OS a job runs on when it doesn't set os_type
+DEFAULT_OS_TYPE = 'ubuntu'
+
 DEFAULT_OS_VERSION = dict(
     ubuntu="22.04",
     fedora="25",

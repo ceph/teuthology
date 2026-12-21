@@ -4,7 +4,7 @@ from pytest import raises, mark
 from requests.models import Response
 
 from teuthology.config import config
-from teuthology.orchestra.opsys import OS
+from teuthology.orchestra.opsys import OS, DEFAULT_OS_TYPE, DEFAULT_OS_VERSION
 from teuthology.provision import maas
 
 
@@ -288,7 +288,7 @@ class TestMaas(object):
     @mark.parametrize(
         "os_type, os_version, remote_os_type, remote_os_version", [
         ("centos", "8", "centos", "8"),
-        ("", "", "ubuntu", "22.04")
+        ("", "", DEFAULT_OS_TYPE, DEFAULT_OS_VERSION[DEFAULT_OS_TYPE])
     ])
     def test_verify_installed_os(
         self, os_type, os_version, remote_os_type, remote_os_version
