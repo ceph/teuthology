@@ -74,7 +74,7 @@ def make_fake_fstools(fake_filesystem):
     def fake_exists(path, fsdict=False):
         return fake_isfile(path, fsdict) or fake_isdir(path, fsdict)
 
-    def fake_open(path, mode=None, buffering=None):
+    def fake_open(path, mode=None, buffering=None, encoding=None):
         components = path.strip('/').split('/')
         subdict = fake_filesystem
         for component in components:
