@@ -444,3 +444,95 @@ class TestInstall(object):
         install._override_extra_system_packages(install_task, 'ceph', install_overrides)
 
         assert install_task.get('extra_system_packages') == expect
+
+
+class TestRemoveConfigAndLogs(object):
+    """
+    ceph-common no longer removes /etc/ceph and /var/log/ceph when it is
+    erased (ceph/ceph#62790), so the install task does it on teardown.
+    """
+
+    RM_ARGS = ['sudo', 'rm', '-rf', '--', '/etc/ceph', '/var/log/ceph']
+
+    def _make_ctx(self, reimageable):
+        remote = Mock()
+        remote.is_reimageable = reimageable
+        ctx = Mock()
+        ctx.cluster.remotes = {remote: ['client.0']}
+        return ctx, remote
+
+    def test_removes_config_and_logs(self):
+        ctx, remote = self._make_ctx(reimageable=False)
+        config = dict(project='ceph', install_ceph_packages=True)
+        install.remove_config_and_logs(ctx, config)
+        remote.run.assert_called_once_with(args=self.RM_ARGS)
+
+    def test_skips_reimageable_remote(self):
+        ctx, remote = self._make_ctx(reimageable=True)
+        config = dict(project='ceph', install_ceph_packages=True)
+        install.remove_config_and_logs(ctx, config)
+        remote.run.assert_not_called()
+
+    def test_cleanup_forces_removal_on_reimageable_remote(self):
+        ctx, remote = self._make_ctx(reimageable=True)
+        config = dict(project='ceph', install_ceph_packages=True,
+                      cleanup=True)
+        install.remove_config_and_logs(ctx, config)
+        remote.run.assert_called_once_with(args=self.RM_ARGS)
+
+    def test_project_defaults_to_ceph(self):
+        ctx, remote = self._make_ctx(reimageable=False)
+        install.remove_config_and_logs(ctx, dict(install_ceph_packages=True))
+        remote.run.assert_called_once_with(args=self.RM_ARGS)
+
+    def test_skips_other_projects(self):
+        ctx, remote = self._make_ctx(reimageable=False)
+        config = dict(project='samba', install_ceph_packages=True)
+        install.remove_config_and_logs(ctx, config)
+        remote.run.assert_not_called()
+
+    @pytest.mark.parametrize(
+        'config',
+        [
+            dict(project='ceph', install_ceph_packages=False),
+            dict(project='ceph', install_ceph_packages=True,
+                 repos_only=True),
+        ],
+    )
+    def test_skips_when_ceph_packages_were_not_installed(self, config):
+        ctx, remote = self._make_ctx(reimageable=False)
+        install.remove_config_and_logs(ctx, config)
+        remote.run.assert_not_called()
+
+    @patch("teuthology.task.install.get_package_list")
+    @patch("teuthology.task.install.install_packages")
+    def test_install_cleans_up_after_removing_packages(
+            self, m_install_packages, m_get_package_list):
+        m_get_package_list.return_value = dict(deb=[], rpm=[])
+        calls = Mock()
+        with patch.object(install, 'remove_packages',
+                          calls.remove_packages), \
+             patch.object(install, 'remove_config_and_logs',
+                          calls.remove_config_and_logs), \
+             patch.object(install, 'remove_sources',
+                          calls.remove_sources):
+            with install.install(Mock(), dict()):
+                calls.assert_not_called()
+        assert [c[0] for c in calls.mock_calls] == [
+            'remove_packages',
+            'remove_config_and_logs',
+            'remove_sources',
+        ]
+
+    @patch("teuthology.task.install.get_package_list")
+    @patch("teuthology.task.install.install_packages")
+    def test_install_cleans_up_when_the_nested_tasks_fail(
+            self, m_install_packages, m_get_package_list):
+        m_get_package_list.return_value = dict(deb=[], rpm=[])
+        with patch.object(install, 'remove_packages'), \
+             patch.object(install, 'remove_sources'), \
+             patch.object(install, 'remove_config_and_logs') as m_remove:
+            with pytest.raises(RuntimeError):
+                with install.install(Mock(), dict()):
+                    raise RuntimeError("a nested task failed")
+        m_remove.assert_called_once()
