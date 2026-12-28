@@ -15,6 +15,26 @@ def filter_out_containers(cluster):
     """
     return cluster.filter(lambda r: not r.is_container)
 
+def log_clock_sources(cluster):
+    """
+    Log each remote's time sources. This is only informational, so a failure
+    is logged and ignored rather than failing the job.
+    """
+    try:
+        run.wait(
+            cluster.run(
+                args=[
+                    'PATH=/usr/bin:/usr/sbin', 'ntpq', '-p', run.Raw('||'),
+                    'PATH=/usr/bin:/usr/sbin', 'chronyc', 'sources',
+                    run.Raw('||'),
+                    'true'
+                ],
+                wait=False,
+            )
+        )
+    except Exception:
+        log.exception('Failed to list time sources; ignoring')
+
 @contextlib.contextmanager
 def task(ctx, config):
     """
@@ -68,17 +88,7 @@ def task(ctx, config):
     finally:
         log.info('Checking final clock skew...')
         cluster = filter_out_containers(ctx.cluster)
-        run.wait(
-            cluster.run(
-                args=[
-                    'PATH=/usr/bin:/usr/sbin', 'ntpq', '-p', run.Raw('||'),
-                    'PATH=/usr/bin:/usr/sbin', 'chronyc', 'sources',
-                    run.Raw('||'),
-                    'true'
-                ],
-                wait=False,
-            )
-        )
+        log_clock_sources(cluster)
 
 
 @contextlib.contextmanager
@@ -91,17 +101,7 @@ def check(ctx, config):
     """
     log.info('Checking initial clock skew...')
     cluster = filter_out_containers(ctx.cluster)
-    run.wait(
-        cluster.run(
-            args=[
-                'PATH=/usr/bin:/usr/sbin', 'ntpq', '-p', run.Raw('||'),
-                'PATH=/usr/bin:/usr/sbin', 'chronyc', 'sources',
-                run.Raw('||'),
-                'true'
-            ],
-            wait=False,
-        )
-    )
+    log_clock_sources(cluster)
 
     try:
         yield
@@ -109,14 +109,4 @@ def check(ctx, config):
     finally:
         log.info('Checking final clock skew...')
         cluster = filter_out_containers(ctx.cluster)
-        run.wait(
-            cluster.run(
-                args=[
-                    'PATH=/usr/bin:/usr/sbin', 'ntpq', '-p', run.Raw('||'),
-                    'PATH=/usr/bin:/usr/sbin', 'chronyc', 'sources',
-                    run.Raw('||'),
-                    'true'
-                ],
-                wait=False,
-            )
-        )
+        log_clock_sources(cluster)
