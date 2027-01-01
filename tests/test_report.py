@@ -1,5 +1,6 @@
 import json
 import pytest
+import requests
 import yaml
 
 from tests import fake_archive
@@ -82,5 +83,30 @@ def test_json_for_job(archive, reporter):
         run_name, str(job['job_id']))
     out_obj = json.loads(out_json)
     assert full_obj == out_obj
+
+
+def _raise_http_error(status_code):
+    def raise_error(*args, **kwargs):
+        response = requests.Response()
+        response.status_code = status_code
+        raise requests.HTTPError(response=response)
+    return raise_error
+
+
+def test_try_mark_run_dead_ignores_missing_run(monkeypatch):
+    monkeypatch.setattr(report.config, 'results_server', 'http://teuthology.test')
+    monkeypatch.setattr(
+        report.ResultsReporter, 'get_jobs', _raise_http_error(404))
+
+    report.try_mark_run_dead("missing-run")
+
+
+def test_try_mark_run_dead_reraises_other_http_errors(monkeypatch):
+    monkeypatch.setattr(report.config, 'results_server', 'http://teuthology.test')
+    monkeypatch.setattr(
+        report.ResultsReporter, 'get_jobs', _raise_http_error(503))
+
+    with pytest.raises(requests.HTTPError):
+        report.try_mark_run_dead("some-run")
 
 
